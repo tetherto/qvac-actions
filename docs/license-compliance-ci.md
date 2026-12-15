@@ -416,7 +416,9 @@ Each page must return HTTP 200 and a valid array before the file is written.
 A failed comparison marks findings unavailable in the job summary and replaces
 the previous same-repository PR comment when comments are enabled. Each comment
 identifies the PR head commit. An older run skips the update if the head has
-changed. Comparison failures block enforcing runs and remain advisory in
+changed. The workflow updates only the comment authored by the configured
+token's identity. Oversized comments retain the verdict and link to the job
+summary. Comparison failures block enforcing runs and remain advisory in
 warn-only mode.
 The workflow classifies every added dependency with
 [`license-policy.mjs`](../.github/scripts/license-policy.mjs) against the

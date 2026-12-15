@@ -248,10 +248,12 @@ jobs:
           (steps.changes.outcome == 'success' || steps.changes.outcome == 'failure')
         env:
           COMPARISON_OUTCOME: ${{ steps.changes.outcome }}
+          CUSTOM_COMMENT_TOKEN: ${{ secrets.gh_token != '' }}
         continue-on-error: true
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           github-token: ${{ secrets.gh_token || github.token }}
           script: |
             const updateComment = require('./.license-gate/.github/scripts/license-comment.cjs')
-            await updateComment(github, context, process.env.RUNNER_TEMP, process.env.COMPARISON_OUTCOME === 'success')
+            const { RUNNER_TEMP, COMPARISON_OUTCOME, CUSTOM_COMMENT_TOKEN } = process.env
+            await updateComment(github, context, RUNNER_TEMP, COMPARISON_OUTCOME === 'success', CUSTOM_COMMENT_TOKEN === 'true')

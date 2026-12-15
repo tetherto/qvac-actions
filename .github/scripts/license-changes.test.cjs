@@ -11,6 +11,8 @@ const base = 'a'.repeat(40)
 const head = 'b'.repeat(40)
 const context = {
   apiUrl: 'https://api.github.com',
+  serverUrl: 'https://github.com',
+  runId: 42,
   repo: { owner: 'example', repo: 'consumer' },
   payload: { repository: { id: 123 }, pull_request: { number: 7, base: { sha: base }, head: { sha: head } } }
 }
@@ -144,4 +146,37 @@ test('same-repository summary replaces a stale clean report and never overwrites
   current = 'c'.repeat(40)
   await updateComment(github, context, dir, false)
   assert.equal(writes.length, 4)
+})
+
+test('large reports keep the verdict and update only the configured token owner’s comment', async (t) => {
+  const dir = scratch(t)
+  const marker = '<!-- license-compliance-summary -->'
+  const author = 'license-review[bot]'
+  const writes = []
+  const github = {
+    graphql: async () => ({ viewer: { login: author } }),
+    paginate: async () => [
+      { id: 1, user: { login: 'someone' }, body: marker },
+      { id: 2, user: { login: author }, body: marker }
+    ],
+    rest: {
+      pulls: { get: async () => ({ data: { head: { sha: head } } }) },
+      issues: { listComments: () => {}, updateComment: async args => writes.push(args) }
+    }
+  }
+  const title = '## License compliance — blocking findings'
+  const rows = '| example | AGPL | runtime | Critical | **blocks** |\n'.repeat(1600)
+  fs.writeFileSync(path.join(dir, 'comment.md'), marker + '\n' + title + '\n\nCritical: **1600**\n\n' + rows)
+  fs.writeFileSync(path.join(dir, 'notice.md'), '📦'.repeat(20000))
+  await updateComment(github, context, dir, true, true)
+  await updateComment(github, context, dir, false, true)
+  assert.ok(writes[0].body.includes(title))
+  assert.ok(writes[0].body.includes('Critical: **1600**'))
+  assert.match(writes[1].body, /unavailable/)
+  for (const { body, comment_id: id } of writes) {
+    assert.equal(id, 2)
+    assert.ok(Buffer.byteLength(body) < 65536)
+    assert.ok(body.includes('https://github.com/example/consumer/actions/runs/42'))
+    assert.ok(body.includes(head))
+  }
 })
