@@ -163,35 +163,24 @@ jobs:
           } > "$RUNNER_TEMP/notice.md"
           echo "missing-count=${#missing[@]}" >> "$GITHUB_OUTPUT"
 
-      - name: Dependency license review
-        id: review
-        if: github.event_name == 'pull_request'
-        # warn-only:true here always: dependency-review only *enumerates* the PR
-        # dependency diff for us; severity gating is decided by license-policy.mjs
-        # against the full policy (allow/deny/review + allowlist + override).
-        # continue-on-error so a missing dependency graph never reds the check.
-        continue-on-error: true
-        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
-        with:
-          license-check: true
-          vulnerability-check: false
-          deny-licenses: ${{ inputs.deny-licenses }}
-          comment-summary-in-pr: never
-          warn-only: true
-
-      - name: Materialize dependency changes
+      - name: Save the paginated dependency comparison to disk
         id: changes
-        if: steps.review.outcome == 'success' || steps.review.outcome == 'failure'
+        if: github.event_name == 'pull_request'
+        # Shadow mode reports an unavailable comparison without claiming a clean scan.
+        continue-on-error: ${{ inputs.warn-only }}
+        # Keep the full dependency diff out of step outputs, arguments and env.
+        # Only the scripts from the pinned workflow checkout handle the response.
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          retries: 3
+          script: |
+            const writeChanges = require('./.license-gate/.github/scripts/license-changes.cjs')
+            await writeChanges(github, context, process.env.RUNNER_TEMP + '/changes.json')
+
+      - name: Report an unavailable dependency comparison
+        if: always() && steps.changes.outcome == 'failure'
         shell: bash
-        env:
-          CHANGES: ${{ steps.review.outputs.dependency-changes }}
-        run: |
-          set -euo pipefail
-          if [[ -n "${CHANGES:-}" ]]; then
-            printf '%s' "$CHANGES" > "$RUNNER_TEMP/changes.json"
-          else
-            printf '[]' > "$RUNNER_TEMP/changes.json"
-          fi
+        run: echo "Dependency comparison failed. License findings are unavailable." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare allowlist
         id: allowlist
@@ -224,6 +213,7 @@ jobs:
 
       - name: Classify license findings
         id: classify
+        if: github.event_name != 'pull_request' || steps.changes.outcome == 'success'
         shell: bash
         env:
           ALLOW_LICENSES: ${{ inputs.allow-licenses }}
@@ -234,7 +224,11 @@ jobs:
         run: |
           set -euo pipefail
           changes="$RUNNER_TEMP/changes.json"
-          [[ -f "$changes" ]] || printf '[]' > "$changes"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            test -s "$changes"
+          else
+            printf '[]' > "$changes"
+          fi
           node .license-gate/.github/scripts/license-policy.mjs \
             --changes "$changes" \
             --allowlist "$RUNNER_TEMP/allowlist.json" \
@@ -249,7 +243,10 @@ jobs:
         if: >-
           always() &&
           inputs.enable-pr-comment &&
-          github.event_name == 'pull_request'
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          steps.changes.outcome == 'success' &&
+          (steps.classify.outcome == 'success' || steps.classify.outcome == 'failure')
         continue-on-error: true
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
@@ -258,13 +255,11 @@ jobs:
             const fs = require('fs');
             const marker = '<!-- license-compliance-summary -->';
             const tmp = process.env.RUNNER_TEMP;
-            let body = '';
-            try { body += fs.readFileSync(`${tmp}/comment.md`, 'utf8'); } catch {}
+            const report = `${tmp}/comment.md`;
+            if (!fs.existsSync(report)) return;
+            let body = fs.readFileSync(report, 'utf8');
             let notice = '';
             try { notice = fs.readFileSync(`${tmp}/notice.md`, 'utf8'); } catch {}
-            if (!body) {
-              body = `${marker}\n## License compliance\n\nNo dependency license findings.\n`;
-            }
             if (notice) body += `\n${notice}`;
             if (!body.startsWith(marker)) body = `${marker}\n${body}`;
 
