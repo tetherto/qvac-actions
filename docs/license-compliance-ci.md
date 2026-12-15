@@ -407,18 +407,27 @@ Outline only — enough to scope the Q3 ticket, not the implementation.
 The v0 gate ships as the reusable workflow
 [`public-reusable-license.yml`](../.github/workflows/public-reusable-license.yml).
 It mirrors the security baseline's consumer shape: one `uses:` line, a
-job-summary table, and a single upserted PR comment. On PRs it enumerates
-the dependency diff via
-[`actions/dependency-review-action`](https://github.com/actions/dependency-review-action),
-then classifies every added dependency with
+job-summary table, and a single upserted comment on same-repository PRs.
+On PRs, [`license-changes.cjs`](../.github/scripts/license-changes.cjs)
+fetches every page of GitHub's dependency comparison between the base and head
+commits. It writes the JSON directly to a runner temporary file so large
+lockfile changes stay out of process arguments and environment variables.
+Each page must return HTTP 200 and a valid array before the file is written.
+A failed comparison marks findings unavailable in the job summary and replaces
+the previous same-repository PR comment when comments are enabled. Each comment
+identifies the PR head commit. An older run skips the update if the head has
+changed. The workflow updates only the comment authored by the configured
+token's identity. Oversized comments retain the verdict and link to the job
+summary. Comparison failures block enforcing runs and remain advisory in
+warn-only mode.
+The workflow classifies every added dependency with
 [`license-policy.mjs`](../.github/scripts/license-policy.mjs) against the
 allow / deny / review policy, the consumer's exception allowlist, and the
 per-PR override label.
 
 > **Known limitation (security-relevant): transitive coverage.** Engine A
 > classifies whatever GitHub's dependency graph reports for the PR diff. In a
-> consumer repo **without committed lockfiles** (e.g. `qvac`, where package
-> lockfiles are gitignored) the graph is **manifest-only**, so the gate sees
+> consumer repo **without committed lockfiles** the graph is **manifest-only**, so the gate sees
 > only direct / declared dependencies — a disallowed license pulled in
 > **transitively** can still pass the gate. This is a deliberate v0 trade-off:
 > full transitive resolution (real `npm install` + license scan) is the

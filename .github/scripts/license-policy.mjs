@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 // License policy classifier for the canonical license/compliance CI gate.
 //
-// Consumes the `dependency-changes` JSON emitted by
-// actions/dependency-review-action (the added/updated dependencies in a PR,
-// each carrying a resolved SPDX `license` and a `scope`), classifies every
-// added dependency against the org policy (allow / deny / review lists),
+// Reads the dependency graph comparison saved by license-changes.cjs,
+// classifies added dependencies by license and scope against the org policy,
 // applies the repo's exception allowlist and the per-PR `license-override`
 // label, and decides the PR outcome per the fail-vs-warn matrix in
 // docs/license-compliance-ci.md.

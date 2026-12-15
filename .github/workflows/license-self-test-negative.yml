@@ -44,6 +44,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Exercise large dependency comparisons without a network connection
+        run: node --test .github/scripts/license-changes.test.cjs
+
       - name: Plant fixtures
         shell: bash
         run: |
