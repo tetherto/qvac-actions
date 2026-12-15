@@ -176,7 +176,8 @@ test('large reports keep the verdict and update only the configured token ownerâ
   for (const { body, comment_id: id } of writes) {
     assert.equal(id, 2)
     assert.ok(Buffer.byteLength(body) < 65536)
-    assert.ok(body.includes('https://github.com/example/consumer/actions/runs/42'))
+    const summaryLink = body.match(/\[View the job summary\]\(([^)]+)\)\.$/)
+    assert.equal(summaryLink?.[1], 'https://github.com/example/consumer/actions/runs/42')
     assert.ok(body.includes(head))
   }
 })
