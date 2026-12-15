@@ -412,8 +412,12 @@ On PRs, [`license-changes.cjs`](../.github/scripts/license-changes.cjs)
 fetches every page of GitHub's dependency comparison between the base and head
 commits. It writes the JSON directly to a runner temporary file so large
 lockfile changes stay out of process arguments and environment variables.
-If the comparison fails, the summary reports that findings are unavailable.
-This fails an enforcing run and remains advisory in warn-only mode.
+Each page must return HTTP 200 and a valid array before the file is written.
+A failed comparison marks findings unavailable in the job summary and replaces
+the previous same-repository PR comment when comments are enabled. Each comment
+identifies the PR head commit. An older run skips the update if the head has
+changed. Comparison failures block enforcing runs and remain advisory in
+warn-only mode.
 The workflow classifies every added dependency with
 [`license-policy.mjs`](../.github/scripts/license-policy.mjs) against the
 allow / deny / review policy, the consumer's exception allowlist, and the
