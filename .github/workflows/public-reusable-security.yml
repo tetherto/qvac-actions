@@ -89,16 +89,23 @@ jobs:
     name: TruffleHog secret scan
     runs-on: ubuntu-latest
     steps:
+      - name: Guard against pull_request_target
+        # That trigger would run untrusted PR code with write permissions.
+        if: github.event_name == 'pull_request_target'
+        shell: bash
+        run: |
+          echo "::error title=Unsupported trigger::public-reusable-security.yml must be called on 'pull_request' (or 'push'), never 'pull_request_target'."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           fetch-depth: 0
-          # On pull_request / pull_request_target the default ref is the base
-          # branch; scan the PR HEAD instead so the tree matches the range
-          # computed below (otherwise pull_request_target scans base, not the
-          # proposed changes). Falls back to github.sha for push/other events.
+          # Scan the PR HEAD so the tree matches the range computed below.
+          # Falls back to github.sha for push/other events.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           token: ${{ secrets.gh_token || github.token }}
+          persist-credentials: false
 
       - name: Compute TruffleHog scan range
         id: range
@@ -106,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           case "${{ github.event_name }}" in
-            pull_request|pull_request_target)
+            pull_request)
               echo "base=${{ github.event.pull_request.base.sha }}" >> "$GITHUB_OUTPUT"
               echo "head=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
               ;;
@@ -165,11 +172,20 @@ jobs:
     outputs:
       languages: ${{ steps.set.outputs.languages }}
     steps:
+      - name: Guard against pull_request_target
+        # That trigger would run untrusted PR code with write permissions.
+        if: github.event_name == 'pull_request_target'
+        shell: bash
+        run: |
+          echo "::error title=Unsupported trigger::public-reusable-security.yml must be called on 'pull_request' (or 'push'), never 'pull_request_target'."
+          exit 1
+
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           # Detect languages from the PR HEAD tree, consistent with the
           # trufflehog and codeql jobs.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - name: Determine language matrix
         id: set
@@ -215,9 +231,9 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          # Match the trufflehog job: analyze PR HEAD, not the base branch,
-          # on pull_request / pull_request_target.
+          # Match the trufflehog job: analyze PR HEAD.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - name: Build CodeQL config file
         id: cfg
@@ -473,7 +489,7 @@ jobs:
 
       - name: Upsert PR comment when findings exist
         if: >-
-          (github.event_name == 'pull_request' || github.event_name == 'pull_request_target') &&
+          github.event_name == 'pull_request' &&
           inputs.enable-pr-comment &&
           (needs.trufflehog.result == 'failure' || needs.codeql.result == 'failure')
         env:
